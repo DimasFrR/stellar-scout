@@ -1,12 +1,12 @@
 """Stellar Long-Tail Scout — CLI (read-only).
 
 Modes:
-  smoke    Day-1 connectivity check: Horizon root, fee stats, and a
-           small sample of assets + liquidity pools on the network.
+  smoke     Connectivity check: Horizon root, fee stats, sample data.
+  discover  Poll assets + pools; report only entries absent from the
+            seen-set file (first run writes a baseline, reports none).
+  check     Score every issuer of one asset code (never assume one).
 
-Discovery, diligence and risk scoring land in the following build
-days; this CLI grows a `check` mode then. The scout never trades,
-never signs and never moves funds.
+The scout never trades, never signs and never moves funds.
 """
 
 import argparse
@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from scout import config, horizon  # noqa: E402
+from scout import config, discovery, horizon, policy  # noqa: E402
 
 
 def smoke(client, limit):
@@ -49,18 +49,102 @@ def smoke(client, limit):
     return 0
 
 
+def discover(client, pages, limit, seen_file):
+    current = discovery.poll(client, pages=pages, limit=limit)
+    seen = discovery.load_seen(seen_file)
+    new_assets, new_pools, baseline = discovery.diff_new(current, seen)
+    print(f"{config.AGENT_NAME} — discover — network {client.network}")
+    print(f"Polled {len(current['assets'])} assets, "
+          f"{len(current['pools'])} pools.")
+    if baseline:
+        print("No seen-set yet: this poll is the baseline, "
+              "nothing reported as new.")
+    else:
+        print(f"New since last poll: {len(new_assets)} assets, "
+              f"{len(new_pools)} pools.")
+        for a in new_assets:
+            r = policy.score_asset(a)
+            print(f"  NEW {a['asset_code']} issuer {a['asset_issuer']} "
+                  f"holders {a['holder_count']} pools "
+                  f"{a['num_liquidity_pools']} -> {r['verdict']} "
+                  f"{r['score']}/100")
+        for p in new_pools:
+            print(f"  NEW pool {p['pool_id']} trustlines "
+                  f"{p['total_trustlines']:.0f}")
+    discovery.save_seen(seen_file, current)
+    print(f"Seen-set saved to {seen_file}")
+    return 0
+
+
+def check(client, code, issuer=None):
+    # One code can have hundreds of issuers (USDC on mainnet: >200), and
+    # Horizon order is by issuer, not legitimacy — page through them all
+    # (bounded), then rank by holders so the real one is not buried.
+    recs, cursor = [], None
+    for _ in range(10):
+        page = client.assets(limit=200, asset_code=code, cursor=cursor)
+        batch = horizon.records(page)
+        if not batch:
+            break
+        recs.extend(batch)
+        cursor = horizon.next_cursor(page)
+        if not cursor or len(batch) < 200:
+            break
+    if issuer:
+        recs = [r for r in recs if r.get("asset_issuer") == issuer]
+    recs.sort(key=lambda r: horizon.asset_summary(r)["holder_count"],
+              reverse=True)
+    total = len(recs)
+    recs = recs[:10]
+    print(f"{config.AGENT_NAME} — check {code} — network {client.network}")
+    if not recs:
+        print(f"No issuer of {code} found on {client.network}.")
+        return 0
+    print(f"{total} issuer(s) found; top {len(recs)} by holders — "
+          "same code is not the same asset:")
+    top_holders = max(
+        (horizon.asset_summary(r)["holder_count"] for r in recs), default=0)
+    for rec in recs:
+        s = horizon.asset_summary(rec)
+        share = (s["holder_count"] / top_holders) if top_holders else None
+        r = policy.score_asset(s, canonical_share=share)
+        print(f"\n  {s['asset_code']} issuer {s['asset_issuer']}")
+        print(f"  holders {s['holder_count']}  supply "
+              f"{s['total_supply']:,.7f}  pools {s['num_liquidity_pools']}")
+        print(f"  -> {r['verdict']} {r['score']}/100")
+        for reason in r["reasons"]:
+            print(f"     {reason}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Stellar Long-Tail Scout (Horizon API, alert-only).")
-    ap.add_argument("--mode", choices=["smoke"], default="smoke")
+    ap.add_argument("--mode", choices=["smoke", "discover", "check"],
+                    default="smoke")
     ap.add_argument("--network", choices=sorted(config.NETWORKS),
                     default=config.DEFAULT_NETWORK)
     ap.add_argument("--limit", type=int, default=5,
                     help="Sample size per endpoint (default: 5).")
+    ap.add_argument("--pages", type=int, default=3,
+                    help="Discovery pages per endpoint (default: 3).")
+    ap.add_argument("--seen-file", default=None,
+                    help="Seen-set JSON (default: .seen-<network>.json).")
+    ap.add_argument("--asset", default=None,
+                    help="Asset code for --mode check, e.g. USDC.")
+    ap.add_argument("--issuer", default=None,
+                    help="Optional issuer filter for --mode check.")
     args = ap.parse_args()
 
     client = horizon.HorizonClient(network=args.network)
     try:
+        if args.mode == "discover":
+            seen = args.seen_file or f".seen-{args.network}.json"
+            return discover(client, args.pages, args.limit, seen)
+        if args.mode == "check":
+            if not args.asset:
+                ap.error("--mode check needs --asset CODE")
+            return check(client, args.asset, args.issuer)
         return smoke(client, args.limit)
     except horizon.HorizonError as e:
         print(f"STOPPED: {e}")

@@ -17,13 +17,15 @@ dependencies.
 Build in progress (16–28 Dec 2026):
 
 - [x] **Day 1 — Horizon client scaffold + testnet smoke test**
-- [ ] Discovery: polling `/liquidity_pools` + `/assets` with a seen-set
-      (Horizon has no "new/trending" endpoint, so new = not seen before)
-- [ ] Diligence: USD liquidity via order book / trades, holder counts,
-      issuer flags (`auth_required`, `auth_revocable`, `auth_immutable`,
-      `auth_clawback_enabled`), top-holder concentration
-- [ ] Risk policy: score 0–100 with a reason for every deduction
-- [ ] Report + CLI `check` mode, mocked test suite
+- [x] **Discovery: polling `/liquidity_pools` + `/assets` with a seen-set**
+      (Horizon has no "new/trending" endpoint, so new = not seen before;
+      first poll is a baseline, never a flood of "new" assets)
+- [x] **Risk policy: score 0–100, a reason for every deduction** —
+      holders, pools, supply, issuer flags, unknown concentration, and
+      same-code impersonation (holders <1% of the dominant issuer)
+- [x] **CLI `discover` + `check` modes, mocked test suite (15 tests)**
+- [ ] Diligence: USD liquidity via order book / trades, top-holder
+      concentration from account balances
 - [ ] Static demo page
 
 ## Run it
@@ -39,6 +41,23 @@ ledger and base fee, and a small sample of issued assets and liquidity
 pools with holder counts, supply and reserves.
 
 `--network mainnet` reads mainnet instead (still read-only).
+
+Discovery poll (writes/updates a seen-set JSON; run it again later and
+only genuinely new assets/pools are reported, each with a risk score):
+
+```bash
+python3 -m scout.run --mode discover --network testnet --pages 3 --limit 50
+```
+
+Check one asset code across **all** its issuers, ranked by holders.
+Live mainnet example (18 Dec 2026): `USDC` has **588 issuers** — the
+dominant one (2.64M holders, 923 pools) scores AMAN 75/100, while
+lookalikes with quadrillion-unit supply score HINDARI once same-code
+impersonation risk is counted:
+
+```bash
+python3 -m scout.run --mode check --network mainnet --asset USDC
+```
 
 ## Tests
 
