@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from scout import config, discovery, horizon, policy  # noqa: E402
+from scout import config, diligence, discovery, horizon, policy  # noqa: E402
 
 
 def smoke(client, limit):
@@ -76,7 +76,7 @@ def discover(client, pages, limit, seen_file):
     return 0
 
 
-def check(client, code, issuer=None):
+def check(client, code, issuer=None, with_diligence=True):
     # One code can have hundreds of issuers (USDC on mainnet: >200), and
     # Horizon order is by issuer, not legitimacy — page through them all
     # (bounded), then rank by holders so the real one is not buried.
@@ -104,13 +104,50 @@ def check(client, code, issuer=None):
           "same code is not the same asset:")
     top_holders = max(
         (horizon.asset_summary(r)["holder_count"] for r in recs), default=0)
-    for rec in recs:
+    # Resolve the USD anchor once for the whole check, not per issuer.
+    usdc = xlm_usd = None
+    if with_diligence:
+        try:
+            usdc = diligence.dominant_usdc(client)
+            xlm_usd = diligence.xlm_usd_price(client, usdc)
+        except horizon.HorizonError:
+            usdc = xlm_usd = None
+        if usdc:
+            print(f"USD anchor: dominant USDC issuer {usdc[1]}"
+                  + (f", XLM ${xlm_usd:.4f}" if xlm_usd else
+                     ", XLM price unknown"))
+    for rank, rec in enumerate(recs):
         s = horizon.asset_summary(rec)
         share = (s["holder_count"] / top_holders) if top_holders else None
-        r = policy.score_asset(s, canonical_share=share)
+        liq = conc = None
+        # Diligence reads are heavy; top 5 issuers get them, the rest
+        # score those factors as unknown (stated in their reasons).
+        if with_diligence and rank < 5:
+            d = diligence.diligence(client, s, usdc=usdc, xlm_usd=xlm_usd)
+            liq, conc = d["liquidity"], d["concentration"]
+        r = policy.score_asset(
+            s, canonical_share=share,
+            top_holder_share=conc["top1_share"] if conc else None,
+            top10_share=conc["top10_share"] if conc else None,
+            concentration_complete=conc["complete"] if conc else True,
+            liquidity_usd=liq["liquidity_usd"] if liq else None)
         print(f"\n  {s['asset_code']} issuer {s['asset_issuer']}")
         print(f"  holders {s['holder_count']}  supply "
               f"{s['total_supply']:,.7f}  pools {s['num_liquidity_pools']}")
+        if liq and liq["liquidity_usd"] is not None:
+            vol = liq["volume24h_usd"]
+            print(f"  USD exit liquidity ${liq['liquidity_usd']:,.0f} "
+                  f"(pools ${liq['pool_usd']:,.0f} + bids "
+                  f"${liq['bid_usd']:,.0f}); 24h volume "
+                  + (f"${vol:,.0f}" + ("+" if liq["volume_truncated"]
+                                        else "") if vol is not None
+                     else "unknown"))
+        if conc:
+            kind = "exact" if conc["complete"] else \
+                f"sampled lower bound, {conc['sampled_holders']} holders"
+            print(f"  concentration ({kind}): top1 "
+                  f"{conc['top1_share']:.1%}, top10 "
+                  f"{conc['top10_share']:.1%} of supply")
         print(f"  -> {r['verdict']} {r['score']}/100")
         for reason in r["reasons"]:
             print(f"     {reason}")
@@ -134,6 +171,9 @@ def main():
                     help="Asset code for --mode check, e.g. USDC.")
     ap.add_argument("--issuer", default=None,
                     help="Optional issuer filter for --mode check.")
+    ap.add_argument("--no-diligence", action="store_true",
+                    help="check mode: skip USD liquidity / holder "
+                         "concentration reads (scored as unknown).")
     args = ap.parse_args()
 
     client = horizon.HorizonClient(network=args.network)
@@ -144,7 +184,8 @@ def main():
         if args.mode == "check":
             if not args.asset:
                 ap.error("--mode check needs --asset CODE")
-            return check(client, args.asset, args.issuer)
+            return check(client, args.asset, args.issuer,
+                         with_diligence=not args.no_diligence)
         return smoke(client, args.limit)
     except horizon.HorizonError as e:
         print(f"STOPPED: {e}")

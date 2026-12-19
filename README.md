@@ -23,9 +23,15 @@ Build in progress (16–28 Dec 2026):
 - [x] **Risk policy: score 0–100, a reason for every deduction** —
       holders, pools, supply, issuer flags, unknown concentration, and
       same-code impersonation (holders <1% of the dominant issuer)
-- [x] **CLI `discover` + `check` modes, mocked test suite (15 tests)**
-- [ ] Diligence: USD liquidity via order book / trades, top-holder
-      concentration from account balances
+- [x] **CLI `discover` + `check` modes**
+- [x] **Day 3 — USD exit liquidity + holder concentration**:
+      AMM counter reserves + order-book bids against XLM and the
+      dominant USDC issuer (resolved by holder count, never
+      hardcoded; XLM priced from the USDC/XLM order-book mid),
+      24h trade volume, and top-1/top-10 holder share from
+      `/accounts` balances — exact when fully paged, a labelled
+      sampled lower bound otherwise. Both feed the risk policy.
+- [x] **Mocked test suite (28 tests)**
 - [ ] Static demo page
 
 ## Run it
@@ -49,11 +55,14 @@ only genuinely new assets/pools are reported, each with a risk score):
 python3 -m scout.run --mode discover --network testnet --pages 3 --limit 50
 ```
 
-Check one asset code across **all** its issuers, ranked by holders.
-Live mainnet example (18 Dec 2026): `USDC` has **588 issuers** — the
-dominant one (2.64M holders, 923 pools) scores AMAN 75/100, while
+Check one asset code across **all** its issuers, ranked by holders,
+with Day 3 diligence (USD exit liquidity, 24h volume, holder
+concentration) per issuer. Live mainnet example (19 Dec 2026):
+`USDC` has **588 issuers** — the dominant one (2.64M holders, 923
+pools, $3.44M USD exit liquidity) scores AMAN 80/100, while
 lookalikes with quadrillion-unit supply score HINDARI once same-code
-impersonation risk is counted:
+impersonation risk is counted. `--no-diligence` skips the extra
+reads and scores those factors as unknown:
 
 ```bash
 python3 -m scout.run --mode check --network mainnet --asset USDC
@@ -76,7 +85,9 @@ python3 -m unittest discover -s scout/tests -v
   canonical assets are resolved through `/assets?asset_code=` first.
 - **Unknown is not safe.** When a price or liquidity figure cannot be
   derived, the policy treats it as unknown and deducts score instead of
-  assuming the asset is fine.
+  assuming the asset is fine. Same for concentration: Horizon orders
+  accounts by id, not balance, so a sampled top-holder share is a
+  lower bound and incompleteness itself deducts points.
 - **Issuer authority is first-class.** Unlike chains where mint/freeze
   authority is opaque, Stellar exposes issuer flags, signers and
   thresholds directly — the scout scores them explicitly.

@@ -77,12 +77,14 @@ class PolicyTest(unittest.TestCase):
         return horizon.asset_summary(asset("DEMO", **kw))
 
     def test_healthy_asset_scores_aman_with_known_concentration(self):
-        r = policy.score_asset(self.summary(), top_holder_share=0.1)
+        r = policy.score_asset(self.summary(), top_holder_share=0.1,
+                               top10_share=0.25, liquidity_usd=50000)
         self.assertEqual((r["score"], r["verdict"]), (100, "AMAN"))
 
     def test_unknown_concentration_deducts(self):
         r = policy.score_asset(self.summary())
-        self.assertEqual(r["score"], 90)
+        # -10 unknown concentration, -10 unknown USD liquidity.
+        self.assertEqual(r["score"], 80)
         self.assertTrue(any("unknown" in x for x in r["reasons"]))
 
     def test_thin_clawback_asset_is_hindari(self):

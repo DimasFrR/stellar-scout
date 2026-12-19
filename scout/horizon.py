@@ -12,6 +12,7 @@ Horizon list responses are HAL JSON:
 Each record carries a `paging_token` used as the next page's cursor.
 """
 
+import http.client
 import json
 import time
 import urllib.error
@@ -46,8 +47,14 @@ def _http_get(base_url, path, params=None, timeout=config.REQUEST_TIMEOUT_SECS):
                 time.sleep(delay)
                 continue
             raise HorizonError(f"Horizon HTTP {e.code} on {path}") from e
-        except urllib.error.URLError as e:
-            raise HorizonError(f"Horizon unreachable: {e.reason}") from e
+        except (urllib.error.URLError, http.client.HTTPException,
+                OSError) as e:
+            # Includes IncompleteRead: a truncated chunked body is a
+            # failed read (unknown), never a crash of the whole run.
+            if attempt < config.MAX_429_RETRIES:
+                time.sleep(2.0 ** attempt)
+                continue
+            raise HorizonError(f"Horizon unreachable: {e}") from e
         except (ValueError, UnicodeDecodeError) as e:
             raise HorizonError(f"Horizon returned non-JSON on {path}") from e
 
@@ -112,20 +119,69 @@ class HorizonClient:
         return self._get("/assets", params)
 
     def liquidity_pools(self, limit=config.DEFAULT_LIMIT, order="desc",
-                        cursor=None):
+                        cursor=None, reserves=None):
         """GET /liquidity_pools — one page of AMM pools (HAL payload).
 
         Ordering is by pool id, not chronologically; discovery of new
         pools is a polling + seen-set diff (build day 2), not this order.
+        `reserves` filters to pools holding exactly those assets, e.g.
+        "USDC:GISSUER,native".
         """
         params = {"limit": str(min(limit, config.MAX_LIMIT)), "order": order}
         if cursor:
             params["cursor"] = cursor
+        if reserves:
+            params["reserves"] = reserves
         return self._get("/liquidity_pools", params)
+
+    def order_book(self, selling, buying, limit=200):
+        """GET /order_book — bids/asks for selling -> buying.
+
+        Assets are (code, issuer) tuples; ("native", None) is XLM.
+        Bid price is buying-asset per selling-asset; bid amount is in
+        the selling asset, so bid depth in the buying asset is
+        sum(amount * price).
+        """
+        params = {"limit": str(min(limit, config.MAX_LIMIT))}
+        params.update(_asset_params("selling", selling))
+        params.update(_asset_params("buying", buying))
+        return self._get("/order_book", params)
+
+    def trades(self, base, counter, limit=200, order="desc"):
+        """GET /trades — recent trades for a base/counter pair."""
+        params = {"limit": str(min(limit, config.MAX_LIMIT)),
+                  "order": order}
+        params.update(_asset_params("base", base))
+        params.update(_asset_params("counter", counter))
+        return self._get("/trades", params)
+
+    def accounts(self, asset=None, limit=200, cursor=None):
+        """GET /accounts?asset=CODE:ISSUER — accounts holding an asset.
+
+        Ordering is by account id, NOT by balance: for assets with
+        more holders than we page through, any concentration figure
+        is a sampled lower bound, never the true top holders.
+        """
+        params = {"limit": str(min(limit, config.MAX_LIMIT))}
+        if asset:
+            params["asset"] = asset
+        if cursor:
+            params["cursor"] = cursor
+        return self._get("/accounts", params)
 
     def account(self, account_id):
         """GET /accounts/{id} — balances, signers, thresholds, flags."""
         return self._get(f"/accounts/{urllib.parse.quote(account_id)}")
+
+
+def _asset_params(prefix, asset):
+    code, issuer = asset
+    if code == "native" or issuer is None:
+        return {f"{prefix}_asset_type": "native"}
+    kind = "credit_alphanum4" if len(code) <= 4 else "credit_alphanum12"
+    return {f"{prefix}_asset_type": kind,
+            f"{prefix}_asset_code": code,
+            f"{prefix}_asset_issuer": issuer}
 
 
 # ------------------------------------------------------------ normalisation
@@ -143,8 +199,9 @@ def asset_summary(asset):
     flags = asset.get("flags") or {}
     authorized = accounts.get("authorized") or 0
     unauthorized = accounts.get("unauthorized") or 0
-    supply = (_num(balances.get("authorized")) or 0.0) + \
-        (_num(balances.get("unauthorized")) or 0.0)
+    supply = sum(_num(balances.get(k)) or 0.0 for k in
+                 ("authorized", "authorized_to_maintain_liabilities",
+                  "unauthorized"))
     return {
         "asset_code": asset.get("asset_code"),
         "asset_issuer": asset.get("asset_issuer"),
