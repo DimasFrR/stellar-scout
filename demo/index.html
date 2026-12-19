@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stellar Long-Tail Scout — alert-only asset risk filter</title>
+<meta name="description" content="An alert-only agent that discovers new and thinly-traded Stellar assets and scores them AMAN / ALERT / HINDARI with a reason for every deduction.">
+<style>
+:root{--bg:#070b14;--panel:#0d1424;--panel2:#111a2e;--line:#1e2a44;--text:#e8eef9;--muted:#9fb0c9;--faint:#6f82a3;--accent:#7dd3fc;--accent2:#a78bfa;--green:#34d399;--amber:#fbbf24;--red:#fb7185;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(900px 500px at 85% -10%,rgba(125,211,252,.14),transparent 60%),radial-gradient(700px 420px at -10% 20%,rgba(167,139,250,.12),transparent 55%),var(--bg);color:var(--text);font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+a{color:var(--accent)}code{font-family:var(--mono);font-size:.92em}
+.wrap{max-width:1040px;margin:0 auto;padding:0 22px}
+header{padding:72px 0 44px}
+.eyebrow{letter-spacing:.16em;text-transform:uppercase;font-size:12px;color:var(--accent);font-weight:700}
+h1{font-size:clamp(38px,6vw,62px);line-height:1.05;margin:14px 0 18px;letter-spacing:-.02em}
+h1 .grad{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:19px;color:var(--muted);max-width:760px;margin:0 0 26px}
+.pills{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 30px}
+.pill{border:1px solid var(--line);background:rgba(17,26,46,.75);border-radius:999px;padding:7px 14px;font-size:13.5px;color:var(--muted)}
+.pill b{color:var(--text);font-weight:600}
+.hero-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+.stat{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.stat .n{font-size:30px;font-weight:750;letter-spacing:-.01em}
+.stat .l{color:var(--muted);font-size:13.5px;margin-top:2px}
+section{padding:38px 0}
+h2{font-size:28px;letter-spacing:-.01em;margin:0 0 8px}
+.sub{color:var(--muted);max-width:760px;margin:0 0 24px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:22px}
+.card h3{margin:0 0 8px;font-size:17px}
+.card p{margin:0;color:var(--muted);font-size:15px}
+.card .tag{font-family:var(--mono);font-size:12px;color:var(--accent);display:block;margin-bottom:10px}
+.verdict{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:5px 13px;font-weight:750;font-size:13.5px;letter-spacing:.04em}
+.v-aman{background:rgba(52,211,153,.14);color:var(--green);border:1px solid rgba(52,211,153,.45)}
+.v-alert{background:rgba(251,191,36,.12);color:var(--amber);border:1px solid rgba(251,191,36,.45)}
+.v-hindari{background:rgba(251,113,133,.12);color:var(--red);border:1px solid rgba(251,113,133,.45)}
+.asset{margin-bottom:16px}
+.asset-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start}
+.issuer{font-family:var(--mono);font-size:12.5px;color:var(--faint);word-break:break-all;margin-top:4px}
+.score{font-size:34px;font-weight:800;line-height:1}
+.score small{font-size:15px;color:var(--faint);font-weight:600}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
+.fact{background:rgba(7,11,20,.55);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.fact .v{font-weight:700;font-size:16.5px}
+.fact .k{color:var(--faint);font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin-top:2px}
+.reasons{list-style:none;margin:0;padding:14px 0 0;border-top:1px dashed var(--line)}
+.reasons li{font-family:var(--mono);font-size:13.5px;color:var(--muted);padding:3px 0}
+.reasons .neg{color:var(--red);font-weight:700}
+.reasons .zero{color:var(--green);font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line)}
+th{color:var(--faint);font-size:12px;text-transform:uppercase;letter-spacing:.08em;background:var(--panel2)}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:var(--mono);font-size:12.5px}
+.tablewrap{overflow-x:auto;border-radius:16px}
+pre{background:#05080f;border:1px solid var(--line);border-radius:14px;padding:18px 20px;overflow-x:auto;font-family:var(--mono);font-size:13.5px;line-height:1.7;color:#c9d8f2}
+pre .c{color:var(--faint)}
+.note{border-left:3px solid var(--accent);background:rgba(125,211,252,.07);padding:14px 18px;border-radius:0 12px 12px 0;color:var(--muted);font-size:15px}
+footer{border-top:1px solid var(--line);padding:30px 0 54px;color:var(--faint);font-size:14px}
+@media(max-width:640px){header{padding-top:48px}.score{font-size:28px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">Stellar Hacks: Full Orbit · DoraHacks</div>
+  <h1>Stellar Long-Tail <span class="grad">Scout</span></h1>
+  <p class="lede">An alert-only agent that discovers new and thinly-traded assets on Stellar, checks their liquidity, holder concentration and issuer authority, and scores each one <b>AMAN</b> (safe) / <b>ALERT</b> / <b>HINDARI</b> (avoid) — a filter retail traders can run <em>before</em> touching a long-tail asset.</p>
+  <div class="pills">
+    <span class="pill"><b>Alert-only</b> — never trades, never signs, never moves funds</span>
+    <span class="pill"><b>Read-only</b> — every request is a Horizon <code>GET</code></span>
+    <span class="pill"><b>Zero dependencies</b> — Python 3.11+ standard library</span>
+    <span class="pill"><b>No API key</b> — public Stellar Horizon API</span>
+  </div>
+  <div class="hero-stats">
+    <div class="stat"><div class="n">588</div><div class="l">different issuers of the code “USDC” on mainnet — same code is not the same asset</div></div>
+    <div class="stat"><div class="n">80<span style="font-size:16px;color:var(--faint)">/100</span></div><div class="l">dominant USDC issuer — verdict AMAN, with every deduction explained</div></div>
+    <div class="stat"><div class="n">$3,457,623</div><div class="l">USD exit liquidity measured for that issuer (AMM reserves + order-book bids)</div></div>
+    <div class="stat"><div class="n">28 / 28</div><div class="l">mocked tests passing — no network needed to verify the logic</div></div>
+  </div>
+</header>
+
+<section id="how">
+  <h2>How it works</h2>
+  <p class="sub">Four pieces, each deliberately simple and explainable. Thresholds are calibrated against live mainnet samples — this is a risk filter, not financial advice.</p>
+  <div class="grid">
+    <div class="card"><span class="tag">01 · discovery</span><h3>Seen-set polling</h3><p>Horizon has no “new / trending” endpoint, so the scout polls <code>/liquidity_pools</code> and <code>/assets</code> and keeps a seen-set: new means <em>not seen before</em>. The first poll is a baseline, never a flood of “new” assets.</p></div>
+    <div class="card"><span class="tag">02 · risk policy</span><h3>Score 0–100, reason per deduction</h3><p>Holders, pools, supply and issuer flags (clawback, revocable, authorisation) each deduct points with a stated reason. <b>AMAN ≥ 75 · ALERT ≥ 45 · HINDARI below.</b> Nothing is a black box.</p></div>
+    <div class="card"><span class="tag">03 · diligence</span><h3>USD exit liquidity + concentration</h3><p>AMM counter reserves plus order-book bids against XLM and the dominant USDC issuer (resolved by holder count, never hardcoded; XLM priced from the USDC/XLM mid), 24h volume, and top-1 / top-10 holder share — exact when fully paged, a labelled sampled lower bound otherwise.</p></div>
+    <div class="card"><span class="tag">04 · principles</span><h3>Unknown is not safe</h3><p>A figure that can't be derived deducts points and says so, instead of quietly passing. Same-code impersonation is scored too: holders under 1% of the dominant issuer of that code cost −30.</p></div>
+  </div>
+</section>
+
+<section id="live">
+  <h2>Live example: who is “USDC”?</h2>
+  <p class="sub">Real output of <code>python3 -m scout.run --mode check --network mainnet --asset USDC</code>, captured <b>19 December 2026</b> (XLM $0.1209 at capture). On Stellar anyone can issue an asset called USDC — there are 588 issuers. The scout ranks them by holders and scores each one. Figures are a snapshot; re-run the command for current values.</p>
+
+  <div class="card asset">
+    <div class="asset-head">
+      <div>
+        <span class="verdict v-aman">● AMAN</span>
+        <div style="font-weight:700;margin-top:10px">USDC — the dominant issuer</div>
+        <div class="issuer">GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN</div>
+      </div>
+      <div class="score">80<small>/100</small></div>
+    </div>
+    <div class="facts">
+      <div class="fact"><div class="v">2,639,917</div><div class="k">Holders</div></div>
+      <div class="fact"><div class="v">241,968,868</div><div class="k">Total supply</div></div>
+      <div class="fact"><div class="v">923</div><div class="k">Liquidity pools</div></div>
+      <div class="fact"><div class="v">$3,457,623</div><div class="k">USD exit liquidity</div></div>
+      <div class="fact"><div class="v">$864,866 + $2,592,756</div><div class="k">Pools + order-book bids</div></div>
+      <div class="fact"><div class="v">top-1 0.2% · top-10 0.2%</div><div class="k">Concentration (sampled, 400 holders)</div></div>
+    </div>
+    <ul class="reasons">
+      <li><span class="neg">−15</span> issuer can freeze/revoke trustlines (auth_revocable)</li>
+      <li><span class="neg">−5</span> holder concentration sampled, not complete — unseen holders not assumed small</li>
+      <li><span class="zero">0</span> USD exit liquidity $3,457,623 (AMM counter reserves + order-book bids)</li>
+    </ul>
+  </div>
+
+  <div class="card asset">
+    <div class="asset-head">
+      <div>
+        <span class="verdict v-hindari">● HINDARI</span>
+        <div style="font-weight:700;margin-top:10px">USDC — lookalike #2 by holders</div>
+        <div class="issuer">GAVU7F5JQFKGWNJXAEML466TBS6J6APVWRWOVN5KWOTPBPMRFJF2NX5Y</div>
+      </div>
+      <div class="score">15<small>/100</small></div>
+    </div>
+    <div class="facts">
+      <div class="fact"><div class="v">3,562</div><div class="k">Holders</div></div>
+      <div class="fact"><div class="v">169,016,836,671,401</div><div class="k">Total supply</div></div>
+      <div class="fact"><div class="v">0</div><div class="k">Liquidity pools</div></div>
+      <div class="fact"><div class="v">$0</div><div class="k">USD exit liquidity</div></div>
+      <div class="fact"><div class="v">$0</div><div class="k">24h volume</div></div>
+      <div class="fact"><div class="v">top-1 0.5% · top-10 4.1%</div><div class="k">Concentration (sampled, 400 holders)</div></div>
+    </div>
+    <ul class="reasons">
+      <li><span class="neg">−25</span> no liquidity pools — no AMM exit route found</li>
+      <li><span class="neg">−5</span> holder concentration sampled, not complete — unseen holders not assumed small</li>
+      <li><span class="neg">−25</span> only $0 USD exit liquidity</li>
+      <li><span class="neg">−30</span> holders under 1% of the dominant issuer of this code — impersonation risk</li>
+    </ul>
+  </div>
+
+  <div class="card asset">
+    <div class="asset-head">
+      <div>
+        <span class="verdict v-hindari">● HINDARI</span>
+        <div style="font-weight:700;margin-top:10px">USDC — quadrillion-supply lookalike</div>
+        <div class="issuer">GCHR4LEEHSBABLPZR6CZBRCD6A2A5CWG7MWEQAGFIZH2JQP7I6UJBCHF</div>
+      </div>
+      <div class="score">40<small>/100</small></div>
+    </div>
+    <div class="facts">
+      <div class="fact"><div class="v">1,948</div><div class="k">Holders</div></div>
+      <div class="fact"><div class="v">1,362,353,506,212,978</div><div class="k">Total supply</div></div>
+      <div class="fact"><div class="v">8</div><div class="k">Liquidity pools</div></div>
+      <div class="fact"><div class="v">$0</div><div class="k">USD exit liquidity</div></div>
+      <div class="fact"><div class="v">$0</div><div class="k">24h volume</div></div>
+      <div class="fact"><div class="v">top-1 0.1% · top-10 0.7%</div><div class="k">Concentration (sampled, 1,000 holders)</div></div>
+    </div>
+    <ul class="reasons">
+      <li><span class="neg">−5</span> holder concentration sampled, not complete — unseen holders not assumed small</li>
+      <li><span class="neg">−25</span> only $0 USD exit liquidity</li>
+      <li><span class="neg">−30</span> holders under 1% of the dominant issuer of this code — impersonation risk</li>
+    </ul>
+  </div>
+
+  <p class="sub" style="margin-top:26px">The full top 10 by holders, same capture. Diligence reads (liquidity + concentration) run for the top 5; the rest score those factors as unknown — and say so in their reasons.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>#</th><th>Issuer</th><th>Holders</th><th>Pools</th><th>USD exit liquidity</th><th>Verdict</th><th>Score</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td class="mono">GA5ZSEJY…K4KZVN</td><td>2,639,917</td><td>923</td><td>$3,457,623</td><td><span class="verdict v-aman">AMAN</span></td><td><b>80</b>/100</td></tr>
+      <tr><td>2</td><td class="mono">GAVU7F5J…2NX5Y</td><td>3,562</td><td>0</td><td>$0</td><td><span class="verdict v-hindari">HINDARI</span></td><td><b>15</b>/100</td></tr>
+      <tr><td>3</td><td class="mono">GBEO62ZY…KUHO</td><td>2,614</td><td>0</td><td>$0</td><td><span class="verdict v-hindari">HINDARI</span></td><td><b>10</b>/100</td></tr>
+      <tr><td>4</td><td class="mono">GAGGWBSH…TST6T</td><td>1,952</td><td>0</td><td>$0</td><td><span class="verdict v-hindari">HINDARI</span></td><td><b>15</b>/100</td></tr>
+      <tr><td>5</td><td class="mono">GCHR4LEE…JBCHF</td><td>1,948</td><td>8</td><td>$0</td><td><span class="verdict v-hindari">HINDARI</span></td><td><b>40</b>/100</td></tr>
+      <tr><td>6</td><td class="mono">GDIVHPRR…DJPY</td><td>1,938</td><td>10</td><td>unknown</td><td><span class="verdict v-alert">ALERT</span></td><td><b>50</b>/100</td></tr>
+      <tr><td>7</td><td class="mono">GC4F4IX6…CNY</td><td>1,844</td><td>10</td><td>unknown</td><td><span class="verdict v-alert">ALERT</span></td><td><b>50</b>/100</td></tr>
+      <tr><td>8</td><td class="mono">GDNO2UGZ…AFPQU</td><td>1,778</td><td>0</td><td>unknown</td><td><span class="verdict v-hindari">HINDARI</span></td><td><b>0</b>/100</td></tr>
+      <tr><td>9</td><td class="mono">GDTPTPEI…BEUR</td><td>1,764</td><td>7</td><td>unknown</td><td><span class="verdict v-alert">ALERT</span></td><td><b>50</b>/100</td></tr>
+      <tr><td>10</td><td class="mono">GAPFZ7AV…GBP</td><td>1,704</td><td>7</td><td>unknown</td><td><span class="verdict v-alert">ALERT</span></td><td><b>50</b>/100</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note" style="margin-top:18px">Row 8 scores 0/100: no pools, issuer clawback <em>and</em> revocable flags, unknown concentration and liquidity, plus impersonation risk. Without the same-code rule, several lookalikes with a few pools would otherwise pass as AMAN — relative standing is what catches them.</p>
+</section>
+
+<section id="run">
+  <h2>Run it</h2>
+  <p class="sub">Python 3.11+, standard library only. Read-only against testnet or mainnet — no key, no funds, nothing to sign.</p>
+<pre><span class="c"># Smoke test against Stellar testnet</span>
+python3 -m scout.run --mode smoke --network testnet --limit 5
+
+<span class="c"># Discovery poll — only genuinely new assets/pools since last run</span>
+python3 -m scout.run --mode discover --network testnet --pages 3 --limit 50
+
+<span class="c"># Check one asset code across ALL its issuers (the example above)</span>
+python3 -m scout.run --mode check --network mainnet --asset USDC
+
+<span class="c"># Mocked test suite — 28 tests, no network needed</span>
+python3 -m unittest discover -s scout/tests -v</pre>
+</section>
+
+<section id="design">
+  <h2>Design notes</h2>
+  <div class="grid">
+    <div class="card"><h3>Alert-only by construction</h3><p>Every request is a Horizon <code>GET</code>. There is no keypair, no signing code and no submission path anywhere in the codebase.</p></div>
+    <div class="card"><h3>Never hardcode an issuer</h3><p>One asset code can have hundreds of issuers, so canonical assets — including the USDC pricing anchor itself — are resolved through <code>/assets?asset_code=</code> by holder count, every run.</p></div>
+    <div class="card"><h3>Issuer authority is first-class</h3><p>Stellar exposes issuer flags, signers and thresholds directly, unlike chains where mint/freeze authority is opaque. The scout scores clawback, revocable and authorisation flags explicitly.</p></div>
+    <div class="card"><h3>Honest sampling</h3><p>Horizon orders accounts by id, not balance, so a sampled top-holder share is a lower bound — and incompleteness itself deducts points rather than passing silently.</p></div>
+  </div>
+</section>
+
+<footer>
+  <p>Built for <b>Stellar Hacks: Full Orbit</b> (Stellar Development Foundation, via DoraHacks). Data by the <a href="https://developers.stellar.org/docs/data/apis/horizon">Stellar Horizon API</a>. Live snapshot captured 19 December 2026; scores are a risk filter, not financial advice. MIT licensed.</p>
+</footer>
+
+</div>
+</body>
+</html>

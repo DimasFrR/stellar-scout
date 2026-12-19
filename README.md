@@ -32,7 +32,10 @@ Build in progress (16–28 Dec 2026):
       `/accounts` balances — exact when fully paged, a labelled
       sampled lower bound otherwise. Both feed the risk policy.
 - [x] **Mocked test suite (28 tests)**
-- [ ] Static demo page
+- [x] **Static demo page** — [`demo/index.html`](demo/index.html), a
+      single self-contained file (no external assets, GitHub
+      Pages-ready) with a live mainnet USDC snapshot captured
+      19 Dec 2026
 
 ## Run it
 
