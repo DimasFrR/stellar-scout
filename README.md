@@ -32,12 +32,12 @@ Build in progress (16–28 Dec 2026):
       `/accounts` balances — exact when fully paged, a labelled
       sampled lower bound otherwise. Both feed the risk policy.
 - [x] **Mocked test suite (28 tests)**
-- [x] **Static demo page** — [`demo/index.html`](demo/index.html), a
-      single self-contained file (no external assets, GitHub
-      Pages-ready) with a live mainnet USDC snapshot captured
-      19 Dec 2026
+- [x] **Static demo page** — live at
+      <https://dimasfrr.github.io/stellar-scout/demo/>
+      ([`demo/index.html`](demo/index.html)), a single self-contained
+      file with a live mainnet USDC snapshot captured 19 Dec 2026
 
-## Run it
+## How to run
 
 Smoke test against Stellar **testnet** (read-only, no key, no funds):
 
