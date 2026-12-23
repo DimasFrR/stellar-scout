@@ -7,6 +7,7 @@ RFC 8032 test vector so a silent arithmetic bug cannot ship.
 
 import base64
 import os
+import urllib.parse
 import sys
 import tempfile
 import unittest
@@ -175,7 +176,7 @@ class ReceiptTest(unittest.TestCase):
         # The submitted envelope carries the hash, never a secret.
         submitted = calls[-1][1].decode()
         envelope = base64.b64decode(
-            submitted.split("tx=")[1].replace("%3D", "="))
+            urllib.parse.parse_qs(submitted)["tx"][0])
         self.assertIn(r["snapshot_sha256"].encode(), envelope)
         self.assertNotIn(b"\x02" * 32, envelope)
 

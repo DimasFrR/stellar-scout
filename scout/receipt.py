@@ -193,7 +193,10 @@ def signed_envelope_b64(seed, sequence, data_name, data_value,
     payload = (hashlib.sha256(passphrase.encode()).digest()
                + struct.pack(">I", 2)   # ENVELOPE_TYPE_TX
                + tx)
-    signature = ed25519_sign(seed, payload)
+    # Stellar signs the transaction HASH (SHA-256 of the payload
+    # above), not the payload itself — signing the raw payload is
+    # rejected on-chain as tx_bad_auth (found live 23 Dec 2026).
+    signature = ed25519_sign(seed, hashlib.sha256(payload).digest())
     envelope = struct.pack(">I", 2) + tx
     envelope += struct.pack(">I", 1)    # signatures: 1
     envelope += pubkey[-4:]             # hint
@@ -211,7 +214,14 @@ def _http_json(url, data=None, timeout=config.REQUEST_TIMEOUT_SECS):
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
-        body = e.read().decode(errors="replace")[:500]
+        body = e.read().decode(errors="replace")
+        # Surface Horizon's result_codes (e.g. tx_bad_auth) instead
+        # of a truncated body that hides the actual failure.
+        try:
+            codes = json.loads(body)["extras"]["result_codes"]
+            body = f"result_codes={codes}"
+        except (ValueError, KeyError, TypeError):
+            body = body[:500]
         raise ReceiptError(f"HTTP {e.code} from {url}: {body}") from e
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise ReceiptError(f"request to {url} failed: {e}") from e

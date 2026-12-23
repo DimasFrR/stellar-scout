@@ -53,7 +53,15 @@ Build in progress (16–28 Dec 2026):
       stored. Testnet-only by construction: the anchor refuses any
       other network before touching the network. Ed25519/StrKey/XDR
       are implemented in stdlib Python (RFC 8032 vector in tests),
-      so zero dependencies still holds. <!-- receipt-tx: pending -->
+      so zero dependencies still holds. First live anchor 23 Dec
+      2026, for the AQUA BUYABLE verdict above (1,000 AQUA →
+      0.1857395 USDC, snapshot SHA-256
+      `0c4dd4dd99050f96d7c049bbb627f3bcc472d906022923b2870e73386811941b`):
+      tx
+      [`cb0ed1193b448246efa65a26410d4bb8997d794b8efb8928dd1c6b7a36b6fe55`](https://stellar.expert/explorer/testnet/tx/cb0ed1193b448246efa65a26410d4bb8997d794b8efb8928dd1c6b7a36b6fe55)
+      on testnet, ledger 6397951, `manageData` name
+      `scout-verdict-sha256` carrying that hash — verifiable on
+      [Horizon testnet](https://horizon-testnet.stellar.org/transactions/cb0ed1193b448246efa65a26410d4bb8997d794b8efb8928dd1c6b7a36b6fe55).
 - [x] **Mocked test suite (43 tests)**
 - [x] **Static demo page** — live at
       <https://dimasfrr.github.io/stellar-scout/demo/>
