@@ -1,12 +1,21 @@
-"""Stellar Long-Tail Scout — CLI (read-only).
+"""Stellar Long-Tail Scout — CLI.
 
 Modes:
   smoke     Connectivity check: Horizon root, fee stats, sample data.
   discover  Poll assets + pools; report only entries absent from the
             seen-set file (first run writes a baseline, reports none).
   check     Score every issuer of one asset code (never assume one).
+            --exit-amount N adds a strict-send exit check for the
+            dominant issuer at that size.
+  exit      Exit check for one asset+amount: BUYABLE / CAUTION /
+            NO_EXIT, with received amounts and slippage vs best bid.
+            --log-file appends the verdict to the track record;
+            --anchor anchors its SHA-256 on Stellar testnet.
+  grade     Re-check every verdict in a track-record log, hit/miss.
 
-The scout never trades, never signs and never moves funds.
+The scout never trades and never moves funds. The only signature it
+ever makes is the optional testnet receipt anchor, from a throwaway
+friendbot-funded keypair that is discarded after one use.
 """
 
 import argparse
@@ -15,7 +24,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from scout import config, diligence, discovery, horizon, policy  # noqa: E402
+from scout import (config, diligence, discovery, exitcheck, horizon,  # noqa: E402
+                   policy, receipt, track)
 
 
 def smoke(client, limit):
@@ -76,7 +86,8 @@ def discover(client, pages, limit, seen_file):
     return 0
 
 
-def check(client, code, issuer=None, with_diligence=True):
+def resolve_issuers(client, code, issuer=None):
+    """All issuer records for a code, ranked by holders (bounded)."""
     # One code can have hundreds of issuers (USDC on mainnet: >200), and
     # Horizon order is by issuer, not legitimacy — page through them all
     # (bounded), then rank by holders so the real one is not buried.
@@ -94,6 +105,71 @@ def check(client, code, issuer=None, with_diligence=True):
         recs = [r for r in recs if r.get("asset_issuer") == issuer]
     recs.sort(key=lambda r: horizon.asset_summary(r)["holder_count"],
               reverse=True)
+    return recs
+
+
+def print_exit(result):
+    print(f"  exit check: {result['amount']:,.7f} "
+          f"{result['asset_code']} -> "
+          f"{' / '.join(result['destinations_tried'])}")
+    for opt in result["options"]:
+        slip = (f", slippage {opt['slippage']:.2%}"
+                if opt.get("slippage") is not None
+                else ", slippage unverified (no bid)")
+        via = (f" via {' -> '.join(opt['path'])}" if opt["path"]
+               else " direct")
+        print(f"    -> {opt['received']:,.7f} {opt['destination']}"
+              f"{via}{slip}")
+    print(f"  -> {result['verdict']}")
+    for reason in result["reasons"]:
+        print(f"     {reason}")
+
+
+def exit_mode(client, code, issuer, amount, log_file=None, anchor=False):
+    if not issuer:
+        recs = resolve_issuers(client, code)
+        if not recs:
+            print(f"No issuer of {code} found on {client.network}.")
+            return 0
+        issuer = recs[0].get("asset_issuer")
+        print(f"Dominant {code} issuer by holders: {issuer} "
+              f"({len(recs)} issuer(s) total — pass --issuer for "
+              "another one)")
+    result = exitcheck.exit_check(client, code, issuer, amount)
+    print(f"{config.AGENT_NAME} — exit {code} — network {client.network}")
+    print_exit(result)
+    rcpt = None
+    if anchor:
+        rcpt = receipt.anchor(result, network="testnet")
+        print(f"  receipt anchored on testnet: {rcpt['tx_hash']}")
+        print(f"  snapshot sha256: {rcpt['snapshot_sha256']}")
+        print(f"  {rcpt['explorer']}")
+    if log_file:
+        track.append_entry(log_file, track.make_entry(result, rcpt))
+        print(f"  verdict appended to track record {log_file}")
+    return 0
+
+
+def grade_mode(client, log_file):
+    entries = track.load_entries(log_file)
+    print(f"{config.AGENT_NAME} — grade — network {client.network}")
+    if not entries:
+        print(f"No verdicts in {log_file} yet.")
+        return 0
+    rows, hits, misses = track.grade(client, entries)
+    for row in rows:
+        print(f"  {row['result']}  {row['logged_at']}  "
+              f"{row['amount']:,.7f} {row['asset_code']}  "
+              f"was {row['logged_verdict']}, now "
+              f"{row['current_verdict']}")
+    print(f"Track record: {hits} hit(s), {misses} miss(es) "
+          f"of {len(rows)} verdict(s).")
+    return 0
+
+
+def check(client, code, issuer=None, with_diligence=True,
+          exit_amount=None):
+    recs = resolve_issuers(client, code, issuer)
     total = len(recs)
     recs = recs[:10]
     print(f"{config.AGENT_NAME} — check {code} — network {client.network}")
@@ -151,13 +227,20 @@ def check(client, code, issuer=None, with_diligence=True):
         print(f"  -> {r['verdict']} {r['score']}/100")
         for reason in r["reasons"]:
             print(f"     {reason}")
+        if exit_amount and rank == 0:
+            result = exitcheck.exit_check(
+                client, s["asset_code"], s["asset_issuer"],
+                exit_amount, usdc=usdc)
+            print_exit(result)
     return 0
 
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Stellar Long-Tail Scout (Horizon API, alert-only).")
-    ap.add_argument("--mode", choices=["smoke", "discover", "check"],
+        description="Stellar Long-Tail Scout (Horizon API).")
+    ap.add_argument("--mode",
+                    choices=["smoke", "discover", "check", "exit",
+                             "grade"],
                     default="smoke")
     ap.add_argument("--network", choices=sorted(config.NETWORKS),
                     default=config.DEFAULT_NETWORK)
@@ -174,6 +257,18 @@ def main():
     ap.add_argument("--no-diligence", action="store_true",
                     help="check mode: skip USD liquidity / holder "
                          "concentration reads (scored as unknown).")
+    ap.add_argument("--amount", type=float, default=None,
+                    help="exit mode: amount of the asset to exit.")
+    ap.add_argument("--exit-amount", type=float, default=None,
+                    help="check mode: also run an exit check at this "
+                         "amount for the dominant issuer.")
+    ap.add_argument("--log-file", default=None,
+                    help="exit mode: append verdict to this JSONL "
+                         "track record; grade mode: log to re-check.")
+    ap.add_argument("--anchor", action="store_true",
+                    help="exit mode: anchor the verdict snapshot hash "
+                         "on Stellar testnet (throwaway key, "
+                         "friendbot-funded, discarded after use).")
     args = ap.parse_args()
 
     client = horizon.HorizonClient(network=args.network)
@@ -185,9 +280,20 @@ def main():
             if not args.asset:
                 ap.error("--mode check needs --asset CODE")
             return check(client, args.asset, args.issuer,
-                         with_diligence=not args.no_diligence)
+                         with_diligence=not args.no_diligence,
+                         exit_amount=args.exit_amount)
+        if args.mode == "exit":
+            if not args.asset or not args.amount:
+                ap.error("--mode exit needs --asset CODE --amount N")
+            return exit_mode(client, args.asset, args.issuer,
+                             args.amount, log_file=args.log_file,
+                             anchor=args.anchor)
+        if args.mode == "grade":
+            if not args.log_file:
+                ap.error("--mode grade needs --log-file PATH")
+            return grade_mode(client, args.log_file)
         return smoke(client, args.limit)
-    except horizon.HorizonError as e:
+    except (horizon.HorizonError, receipt.ReceiptError) as e:
         print(f"STOPPED: {e}")
         return 1
 

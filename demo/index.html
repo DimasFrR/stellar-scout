@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stellar Long-Tail Scout — alert-only asset risk filter</title>
-<meta name="description" content="An alert-only agent that discovers new and thinly-traded Stellar assets and scores them AMAN / ALERT / HINDARI with a reason for every deduction.">
+<title>Stellar Long-Tail Scout — check before you buy</title>
+<meta name="description" content="Check before you buy a Stellar long-tail asset: risk score, strict-send exit check (BUYABLE / CAUTION / NO_EXIT), append-only track record and a testnet on-chain receipt.">
 <style>
 :root{--bg:#070b14;--panel:#0d1424;--panel2:#111a2e;--line:#1e2a44;--text:#e8eef9;--muted:#9fb0c9;--faint:#6f82a3;--accent:#7dd3fc;--accent2:#a78bfa;--green:#34d399;--amber:#fbbf24;--red:#fb7185;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
@@ -67,10 +67,10 @@ footer{border-top:1px solid var(--line);padding:30px 0 54px;color:var(--faint);f
 <header>
   <div class="eyebrow">Stellar Hacks: Full Orbit · DoraHacks</div>
   <h1>Stellar Long-Tail <span class="grad">Scout</span></h1>
-  <p class="lede">An alert-only agent that discovers new and thinly-traded assets on Stellar, checks their liquidity, holder concentration and issuer authority, and scores each one <b>AMAN</b> (safe) / <b>ALERT</b> / <b>HINDARI</b> (avoid) — a filter retail traders can run <em>before</em> touching a long-tail asset.</p>
+  <p class="lede">Check <em>before</em> you buy a Stellar long-tail asset: the scout scores it <b>AMAN</b> (safe) / <b>ALERT</b> / <b>HINDARI</b> (avoid), runs a strict-send exit check at your size (<b>BUYABLE</b> / <b>CAUTION</b> / <b>NO_EXIT</b>), logs the verdict to an append-only track record, and can anchor its hash on Stellar testnet.</p>
   <div class="pills">
-    <span class="pill"><b>Alert-only</b> — never trades, never signs, never moves funds</span>
-    <span class="pill"><b>Read-only</b> — every request is a Horizon <code>GET</code></span>
+    <span class="pill"><b>Never trades</b> — never moves funds; only signature is an optional testnet receipt</span>
+    <span class="pill"><b>Exit check</b> — strict-send path-finding, slippage vs best bid</span>
     <span class="pill"><b>Zero dependencies</b> — Python 3.11+ standard library</span>
     <span class="pill"><b>No API key</b> — public Stellar Horizon API</span>
   </div>
@@ -78,18 +78,19 @@ footer{border-top:1px solid var(--line);padding:30px 0 54px;color:var(--faint);f
     <div class="stat"><div class="n">588</div><div class="l">different issuers of the code “USDC” on mainnet — same code is not the same asset</div></div>
     <div class="stat"><div class="n">80<span style="font-size:16px;color:var(--faint)">/100</span></div><div class="l">dominant USDC issuer — verdict AMAN, with every deduction explained</div></div>
     <div class="stat"><div class="n">$3,457,623</div><div class="l">USD exit liquidity measured for that issuer (AMM reserves + order-book bids)</div></div>
-    <div class="stat"><div class="n">28 / 28</div><div class="l">mocked tests passing — no network needed to verify the logic</div></div>
+    <div class="stat"><div class="n">43 / 43</div><div class="l">mocked tests passing — no network needed to verify the logic</div></div>
   </div>
 </header>
 
 <section id="how">
   <h2>How it works</h2>
-  <p class="sub">Four pieces, each deliberately simple and explainable. Thresholds are calibrated against live mainnet samples — this is a risk filter, not financial advice.</p>
+  <p class="sub">Five pieces, each deliberately simple and explainable. Thresholds are calibrated against live mainnet samples — this is a risk filter, not financial advice.</p>
   <div class="grid">
     <div class="card"><span class="tag">01 · discovery</span><h3>Seen-set polling</h3><p>Horizon has no “new / trending” endpoint, so the scout polls <code>/liquidity_pools</code> and <code>/assets</code> and keeps a seen-set: new means <em>not seen before</em>. The first poll is a baseline, never a flood of “new” assets.</p></div>
     <div class="card"><span class="tag">02 · risk policy</span><h3>Score 0–100, reason per deduction</h3><p>Holders, pools, supply and issuer flags (clawback, revocable, authorisation) each deduct points with a stated reason. <b>AMAN ≥ 75 · ALERT ≥ 45 · HINDARI below.</b> Nothing is a black box.</p></div>
     <div class="card"><span class="tag">03 · diligence</span><h3>USD exit liquidity + concentration</h3><p>AMM counter reserves plus order-book bids against XLM and the dominant USDC issuer (resolved by holder count, never hardcoded; XLM priced from the USDC/XLM mid), 24h volume, and top-1 / top-10 holder share — exact when fully paged, a labelled sampled lower bound otherwise.</p></div>
-    <div class="card"><span class="tag">04 · principles</span><h3>Unknown is not safe</h3><p>A figure that can't be derived deducts points and says so, instead of quietly passing. Same-code impersonation is scored too: holders under 1% of the dominant issuer of that code cost −30.</p></div>
+    <div class="card"><span class="tag">04 · exit + receipts</span><h3>Can you actually get out?</h3><p>Strict-send path-finding to XLM and the dominant USDC at your amount: best path, received amount, slippage vs the best bid — <b>BUYABLE / CAUTION / NO_EXIT</b>. Live 23 Dec 2026: 1,000 AQUA → 0.1859399 USDC, BUYABLE; a 1-holder lookalike USDC → NO_EXIT. Verdicts go to an append-only track record, re-graded later hit/miss, and a verdict hash can be anchored on testnet.</p></div>
+    <div class="card"><span class="tag">05 · principles</span><h3>Unknown is not safe</h3><p>A figure that can't be derived deducts points and says so, instead of quietly passing. Same-code impersonation is scored too: holders under 1% of the dominant issuer of that code cost −30.</p></div>
   </div>
 </section>
 
@@ -201,14 +202,17 @@ python3 -m scout.run --mode discover --network testnet --pages 3 --limit 50
 <span class="c"># Check one asset code across ALL its issuers (the example above)</span>
 python3 -m scout.run --mode check --network mainnet --asset USDC
 
-<span class="c"># Mocked test suite — 28 tests, no network needed</span>
+<span class="c"># Exit check at your size (BUYABLE / CAUTION / NO_EXIT)
+python3 -m scout.run --mode exit --network mainnet --asset AQUA --amount 1000
+
+<span class="c"># Mocked test suite — 43 tests, no network needed</span></span>
 python3 -m unittest discover -s scout/tests -v</pre>
 </section>
 
 <section id="design">
   <h2>Design notes</h2>
   <div class="grid">
-    <div class="card"><h3>Alert-only by construction</h3><p>Every request is a Horizon <code>GET</code>. There is no keypair, no signing code and no submission path anywhere in the codebase.</p></div>
+    <div class="card"><h3>Never trades, never moves funds</h3><p>Discovery, scoring and the exit check are Horizon <code>GET</code>s. The only signature is the optional testnet receipt anchor, from a throwaway friendbot-funded keypair discarded after one use.</p></div>
     <div class="card"><h3>Never hardcode an issuer</h3><p>One asset code can have hundreds of issuers, so canonical assets — including the USDC pricing anchor itself — are resolved through <code>/assets?asset_code=</code> by holder count, every run.</p></div>
     <div class="card"><h3>Issuer authority is first-class</h3><p>Stellar exposes issuer flags, signers and thresholds directly, unlike chains where mint/freeze authority is opaque. The scout scores clawback, revocable and authorisation flags explicitly.</p></div>
     <div class="card"><h3>Honest sampling</h3><p>Horizon orders accounts by id, not balance, so a sampled top-holder share is a lower bound — and incompleteness itself deducts points rather than passing silently.</p></div>

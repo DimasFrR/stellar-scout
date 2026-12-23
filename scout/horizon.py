@@ -173,6 +173,23 @@ class HorizonClient:
         """GET /accounts/{id} — balances, signers, thresholds, flags."""
         return self._get(f"/accounts/{urllib.parse.quote(account_id)}")
 
+    def strict_send_paths(self, source, source_amount, destinations):
+        """GET /paths/strict-send — can `source_amount` actually exit?
+
+        `source` is a (code, issuer) tuple; `destinations` is a list of
+        such tuples (("native", None) is XLM). Horizon returns one
+        record per reachable destination with the best
+        destination_amount and the intermediate path. An empty records
+        list is a real answer: no path exists at this size right now.
+        Still a GET — path-finding never moves funds.
+        """
+        params = {"source_amount": f"{float(source_amount):.7f}"}
+        params.update(_asset_params("source", source))
+        params["destination_assets"] = ",".join(
+            "native" if code == "native" or issuer is None
+            else f"{code}:{issuer}" for code, issuer in destinations)
+        return self._get("/paths/strict-send", params)
+
 
 def _asset_params(prefix, asset):
     code, issuer = asset

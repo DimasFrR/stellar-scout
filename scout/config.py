@@ -1,7 +1,8 @@
 """Stellar Long-Tail Scout — configuration.
 
-Alert-only discovery and risk scoring for Stellar assets, built on the
-public Horizon API. No API key, no signing, no trading, no fund movement.
+Discovery, risk scoring and exit checks for Stellar assets, built on
+the public Horizon API. No API key, no trading, no fund movement;
+the only signing is the optional testnet receipt anchor (receipt.py).
 
 Day 1 (16 Dec 2026): network endpoints and the Horizon client scaffold.
 Risk thresholds are calibrated from live data in a later build step, so

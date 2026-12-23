@@ -1,10 +1,13 @@
 # Stellar Long-Tail Scout
 
-An alert-only agent that discovers new and thinly-traded assets on
-Stellar, checks their liquidity, holder concentration and issuer
-authority, and scores each one **AMAN** (safe) / **ALERT** /
-**HINDARI** (avoid) — so retail traders get a filter before touching a
-long-tail asset. It never trades, never signs and never moves funds.
+**Check before you buy a Stellar long-tail asset: can you actually
+exit, what will it cost, and can the verdict be verified later?**
+The scout discovers new and thinly-traded assets, scores each one
+**AMAN** (safe) / **ALERT** / **HINDARI** (avoid), runs a strict-send
+exit check at your size (**BUYABLE** / **CAUTION** / **NO_EXIT**),
+logs every verdict to an append-only track record, and can anchor a
+verdict's SHA-256 on Stellar testnet as an on-chain receipt. It never
+trades and never moves funds.
 
 Built for **Stellar Hacks: Full Orbit** (Stellar Development
 Foundation, via DoraHacks). All data comes from the public
@@ -31,7 +34,27 @@ Build in progress (16–28 Dec 2026):
       24h trade volume, and top-1/top-10 holder share from
       `/accounts` balances — exact when fully paged, a labelled
       sampled lower bound otherwise. Both feed the risk policy.
-- [x] **Mocked test suite (28 tests)**
+- [x] **Exit check (23 Dec)** — strict-send path-finding to XLM and
+      the dominant USDC at a given amount: best path, estimated
+      received amount, slippage vs the best bid (negative when an
+      AMM path beats the book), verdict BUYABLE / CAUTION / NO_EXIT.
+      Live mainnet 23 Dec 2026: 1,000 AQUA → 0.1859399 USDC via
+      VELO → XLM, **BUYABLE**; 100 units of a 1-holder lookalike
+      `USDC` issuer → **NO_EXIT**, no path at all.
+- [x] **Track record (23 Dec)** — append-only JSONL verdict log
+      ([`track-record/verdicts.jsonl`](track-record/verdicts.jsonl),
+      seeded with the two live verdicts above) plus a `grade` mode
+      that re-checks logged verdicts later and reports hit/miss
+      honestly. A miss is reported as a miss.
+- [x] **On-chain receipt (23 Dec)** — verdict snapshot → canonical
+      JSON → SHA-256 → `manageData` anchor on Stellar **testnet**
+      from a throwaway friendbot-funded keypair, generated in memory
+      and discarded after one use; the secret is never printed or
+      stored. Testnet-only by construction: the anchor refuses any
+      other network before touching the network. Ed25519/StrKey/XDR
+      are implemented in stdlib Python (RFC 8032 vector in tests),
+      so zero dependencies still holds. <!-- receipt-tx: pending -->
+- [x] **Mocked test suite (43 tests)**
 - [x] **Static demo page** — live at
       <https://dimasfrr.github.io/stellar-scout/demo/>
       ([`demo/index.html`](demo/index.html)), a single self-contained
@@ -71,6 +94,34 @@ reads and scores those factors as unknown:
 python3 -m scout.run --mode check --network mainnet --asset USDC
 ```
 
+Exit check — can you actually get out at this size? Strict-send
+path-finding to XLM and the dominant USDC, with slippage vs the best
+bid. Without `--issuer` the dominant issuer by holders is used
+(and stated). `--exit-amount N` on check mode adds this for the
+dominant issuer:
+
+```bash
+python3 -m scout.run --mode exit --network mainnet --asset AQUA --amount 1000
+# -> 0.1859399 USDC via VELO -> XLM ... BUYABLE   (23 Dec 2026)
+```
+
+Log the verdict to the track record, and optionally anchor its
+SHA-256 on Stellar testnet (throwaway friendbot keypair, discarded
+after use; testnet only, no real funds):
+
+```bash
+python3 -m scout.run --mode exit --network mainnet --asset AQUA \
+    --amount 1000 --log-file track-record/verdicts.jsonl --anchor
+```
+
+Re-grade the track record later — every logged verdict is re-checked
+live and reported HIT or MISS:
+
+```bash
+python3 -m scout.run --mode grade --network mainnet \
+    --log-file track-record/verdicts.jsonl
+```
+
 ## Tests
 
 Mocked, no network needed:
@@ -81,8 +132,14 @@ python3 -m unittest discover -s scout/tests -v
 
 ## Design notes
 
-- **Alert-only by construction.** Every request is a Horizon `GET`.
-  There is no keypair, no signing code and no submission path.
+- **Never trades, never moves funds.** Discovery, scoring and the
+  exit check are Horizon `GET`s. The only signature the scout ever
+  makes is the optional testnet receipt anchor, from a throwaway
+  friendbot-funded keypair generated in memory and discarded after
+  one use; anchoring refuses non-testnet networks outright.
+- **Verdicts are checkable.** Every exit verdict can be appended to
+  the track record and anchored on-chain, then re-graded later —
+  the scout cannot quietly rewrite what it said.
 - **Never hardcode an issuer.** On Stellar one asset code can have many
   issuers (mainnet alone has several different `USDC` issuers), so
   canonical assets are resolved through `/assets?asset_code=` first.
