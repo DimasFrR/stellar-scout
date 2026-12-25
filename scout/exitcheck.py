@@ -169,11 +169,16 @@ def exit_check(client, code, issuer, amount, usdc=None):
         "options": [],
         "verdict": "NO_EXIT",
         "reasons": [],
+        "verified": True,
     }
     try:
         payload = client.strict_send_paths(source, amount, destinations)
         options = parse_paths(payload, amount)
     except horizon.HorizonError as e:
+        # Conservative for a buy decision, but NOT evidence about the
+        # asset: verified=False so grading never counts a failed read
+        # as a hit or a miss.
+        result["verified"] = False
         result["reasons"] = [f"path-finding read failed ({e}) — "
                              "exit unverified, treated as no exit"]
         return result

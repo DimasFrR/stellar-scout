@@ -90,6 +90,7 @@ class ExitCheckTest(unittest.TestCase):
         client = FakeExitClient([], fail=True)
         r = exitcheck.exit_check(client, "DEMO", ISSUER, 1000, usdc=USDC)
         self.assertEqual(r["verdict"], "NO_EXIT")
+        self.assertIs(r["verified"], False)
         self.assertTrue(any("unverified" in x for x in r["reasons"]))
 
     def test_usdc_itself_only_tries_xlm(self):
@@ -207,6 +208,30 @@ class TrackTest(unittest.TestCase):
             None, entries, check=lambda *a: next(answers))
         self.assertEqual((hits, misses), (2, 1))
         self.assertEqual(rows[1]["result"], "MISS")
+
+    def test_failed_recheck_is_ungraded_not_a_miss_or_hit(self):
+        # A Horizon read failure yields NO_EXIT/verified=False; it
+        # must not turn a BUYABLE verdict into a MISS, nor a NO_EXIT
+        # verdict into a free HIT.
+        entries = [self.entry("BUYABLE"), self.entry("NO_EXIT")]
+        failed = {"verdict": "NO_EXIT", "verified": False}
+        rows, hits, misses = track.grade(
+            None, entries, check=lambda *a: dict(failed))
+        self.assertEqual((hits, misses), (0, 0))
+        self.assertEqual([r["result"] for r in rows],
+                         ["UNGRADED", "UNGRADED"])
+        self.assertEqual(rows[0]["current_verdict"], "UNVERIFIED")
+
+    def test_unverified_logged_verdict_is_ungraded(self):
+        entry = track.make_entry({
+            "asset_code": "DEMO", "asset_issuer": ISSUER,
+            "amount": 1000, "network": "mainnet",
+            "verdict": "NO_EXIT", "verified": False,
+            "reasons": [], "options": []})
+        rows, hits, misses = track.grade(
+            None, [entry], check=lambda *a: {"verdict": "NO_EXIT"})
+        self.assertEqual((hits, misses), (0, 0))
+        self.assertEqual(rows[0]["result"], "UNGRADED")
 
 
 if __name__ == "__main__":

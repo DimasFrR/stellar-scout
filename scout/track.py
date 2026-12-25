@@ -9,6 +9,11 @@ exit check for each logged verdict and reports hit/miss honestly:
   NO_EXIT  hit if there is still no exit, miss if one appeared
   CAUTION  hit if still CAUTION, miss if it resolved either way
 
+A verdict whose fresh re-check could not be read (Horizon error,
+verified=False) is UNGRADED, never a hit or a miss — a failed read
+is not evidence about the asset. The same applies to a logged
+verdict that was itself unverified when issued.
+
 A miss is reported as a miss — that is the point of a track record.
 The log is append-only: entries are never edited or deleted, and a
 grading run writes nothing back into the log.
@@ -31,6 +36,7 @@ def make_entry(snapshot, receipt=None, now=None):
         "amount": snapshot.get("amount"),
         "network": snapshot.get("network"),
         "verdict": snapshot.get("verdict"),
+        "verified": snapshot.get("verified", True),
         "reasons": snapshot.get("reasons") or [],
         "options": snapshot.get("options") or [],
     }
@@ -65,21 +71,26 @@ def load_entries(path):
 def grade_entry(entry, current):
     """One logged verdict vs a fresh exit-check result -> hit/miss."""
     was, now = entry.get("verdict"), current.get("verdict")
-    if was == "BUYABLE":
-        hit = now in ("BUYABLE", "CAUTION")  # exit still exists
+    if entry.get("verified", True) is False:
+        result = "UNGRADED"  # logged verdict was itself unverified
+    elif current.get("verified", True) is False:
+        result = "UNGRADED"  # re-check read failed; no evidence
+        now = "UNVERIFIED"
+    elif was == "BUYABLE":
+        result = "HIT" if now in ("BUYABLE", "CAUTION") else "MISS"
     elif was == "NO_EXIT":
-        hit = now == "NO_EXIT"
+        result = "HIT" if now == "NO_EXIT" else "MISS"
     elif was == "CAUTION":
-        hit = now == "CAUTION"
+        result = "HIT" if now == "CAUTION" else "MISS"
     else:
-        hit = False
+        result = "MISS"
     return {"asset_code": entry.get("asset_code"),
             "asset_issuer": entry.get("asset_issuer"),
             "amount": entry.get("amount"),
             "logged_at": entry.get("timestamp"),
             "logged_verdict": was,
             "current_verdict": now,
-            "result": "HIT" if hit else "MISS"}
+            "result": result}
 
 
 def grade(client, entries, check=exitcheck.exit_check):
@@ -90,4 +101,5 @@ def grade(client, entries, check=exitcheck.exit_check):
                         entry["asset_issuer"], entry["amount"])
         rows.append(grade_entry(entry, current))
     hits = sum(1 for r in rows if r["result"] == "HIT")
-    return rows, hits, len(rows) - hits
+    misses = sum(1 for r in rows if r["result"] == "MISS")
+    return rows, hits, misses

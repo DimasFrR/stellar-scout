@@ -162,7 +162,10 @@ def grade_mode(client, log_file):
               f"{row['amount']:,.7f} {row['asset_code']}  "
               f"was {row['logged_verdict']}, now "
               f"{row['current_verdict']}")
-    print(f"Track record: {hits} hit(s), {misses} miss(es) "
+    ungraded = len(rows) - hits - misses
+    extra = (f", {ungraded} ungraded (re-check unreadable)"
+             if ungraded else "")
+    print(f"Track record: {hits} hit(s), {misses} miss(es){extra} "
           f"of {len(rows)} verdict(s).")
     return 0
 

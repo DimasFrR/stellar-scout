@@ -62,7 +62,7 @@ Build in progress (16–28 Dec 2026):
       on testnet, ledger 6397951, `manageData` name
       `scout-verdict-sha256` carrying that hash — verifiable on
       [Horizon testnet](https://horizon-testnet.stellar.org/transactions/cb0ed1193b448246efa65a26410d4bb8997d794b8efb8928dd1c6b7a36b6fe55).
-- [x] **Mocked test suite (43 tests)**
+- [x] **Mocked test suite (45 tests)**
 - [x] **Static demo page** — live at
       <https://dimasfrr.github.io/stellar-scout/demo/>
       ([`demo/index.html`](demo/index.html)), a single self-contained
